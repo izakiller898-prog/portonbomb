@@ -12,6 +12,17 @@ export interface AlertNotification {
   gate_name?: string;
 }
 
+export interface LiveTelemetry {
+  id: number | string;
+  gate_id: string | null;
+  device_id: string;
+  event_code: string;
+  voltage: number | null;
+  current: number | null;
+  temperature: number | null;
+  received_at: string;
+}
+
 interface RealtimeContextType {
   isConnected: boolean;
   status: 'connected' | 'connecting' | 'disconnected';
@@ -19,6 +30,8 @@ interface RealtimeContextType {
   setSoundEnabled: (enabled: boolean) => void;
   recentNotification: AlertNotification | null;
   clearNotification: () => void;
+  lastTelemetry: LiveTelemetry | null;
+  telemetryCount: number;
 }
 
 const RealtimeContext = createContext<RealtimeContextType | undefined>(undefined);
@@ -31,6 +44,8 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return localStorage.getItem('realtime_sound_enabled') === 'true';
   });
   const [recentNotification, setRecentNotification] = useState<AlertNotification | null>(null);
+  const [lastTelemetry, setLastTelemetry] = useState<LiveTelemetry | null>(null);
+  const [telemetryCount, setTelemetryCount] = useState(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -133,6 +148,31 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       .on(
         'postgres_changes',
         {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'telemetry',
+          filter: `company_id=eq.${user.company_id}`,
+        },
+        (payload) => {
+          const row = payload.new as any;
+          setLastTelemetry({
+            id: row.id,
+            gate_id: row.gate_id ?? null,
+            device_id: row.device_id,
+            event_code: row.event_code ?? 'OK',
+            voltage: row.voltage === null || row.voltage === undefined ? null : Number(row.voltage),
+            current: row.current === null || row.current === undefined ? null : Number(row.current),
+            temperature: row.temperature === null || row.temperature === undefined ? null : Number(row.temperature),
+            received_at: row.received_at,
+          });
+          setTelemetryCount((n) => n + 1);
+          queryClient.invalidateQueries({ queryKey: ['telemetry'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
           event: 'UPDATE',
           schema: 'public',
           table: 'devices',
@@ -173,6 +213,8 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSoundEnabled,
         recentNotification,
         clearNotification,
+        lastTelemetry,
+        telemetryCount,
       }}
     >
       {children}

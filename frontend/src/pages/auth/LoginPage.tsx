@@ -32,21 +32,14 @@ export const LoginPage: React.FC = () => {
       switchDemoRole(role);
       navigate('/');
     } else {
-      // Supabase is configured with real credentials
-      // Fill or sign in with admin account
-      setEmail('admin@mi-empresa.cl');
-      setPassword('MiClaveSegura2026!');
-      setErrorMessage(null);
-      setLoading(true);
-      const { error } = await signIn('admin@mi-empresa.cl', 'MiClaveSegura2026!');
-      setLoading(false);
-      if (error) {
-        // Fallback: fill inputs so user can adjust or see what credentials to use
-        setEmail('admin@mi-empresa.cl');
-        setErrorMessage('Credenciales autocompletadas. Ingrese su contraseña si fue modificada.');
-      } else {
-        navigate('/');
-      }
+      const demoEmails = {
+        admin: 'admin@protec-demo.cl',
+        technician: 'tecnico@protec-demo.cl',
+        auditor: 'auditor@protec-demo.cl',
+      } as const;
+      setEmail(demoEmails[role]);
+      setPassword('');
+      setErrorMessage('Correo de la cuenta demo completado. Ingrese su contraseña para continuar.');
     }
   };
 

@@ -17,18 +17,13 @@ import {
   VolumeX,
   Radio,
   LogOut,
-  Zap,
   User as UserIcon,
   Menu,
   X,
   ChevronDown,
 } from 'lucide-react';
 
-interface HeaderProps {
-  onOpenSimulator: () => void;
-}
-
-export const Header: React.FC<HeaderProps> = ({ onOpenSimulator }) => {
+export const Header: React.FC = () => {
   const { user, signOut, isDemoMode, switchDemoRole } = useAuth();
   const { status, soundEnabled, setSoundEnabled } = useRealtime();
   const navigate = useNavigate();
@@ -170,16 +165,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSimulator }) => {
               aria-label="Alternar avisos sonoros"
             >
               {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            </button>
-
-            {/* ESP32 Simulator Launcher */}
-            <button
-              onClick={onOpenSimulator}
-              className="inline-flex items-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#FFE5CC]/80 border border-[#FFCA99] text-[#8C4400] hover:bg-[#FFE5CC] transition shadow-sm"
-              title="Abrir simulador de eventos ESP32"
-            >
-              <Zap className="w-3.5 h-3.5 mr-1 text-[#8C4400]" />
-              <span className="hidden sm:inline">Simulador ESP32</span>
             </button>
 
             {/* User Profile Pill & Dropdown */}

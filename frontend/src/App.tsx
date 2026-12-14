@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { RealtimeProvider } from './context/RealtimeContext';
 import { Header } from './components/common/Header';
 import { Toast } from './components/common/Toast';
-import { DemoSimulatorModal } from './components/simulator/DemoSimulatorModal';
 
 import { LoginPage } from './pages/auth/LoginPage';
 import { RecoverPasswordPage } from './pages/auth/RecoverPasswordPage';
@@ -36,7 +35,6 @@ const queryClient = new QueryClient({
 
 const PrivateLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
 
   if (loading) {
     return (
@@ -53,7 +51,7 @@ const PrivateLayout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   return (
     <div className="min-h-screen bg-[#FFFDFB] text-[#593412] flex flex-col font-sans selection:bg-[#FFCA99] selection:text-[#593412]">
       {/* 100% Horizontal Navigation Bar */}
-      <Header onOpenSimulator={() => setIsSimulatorOpen(true)} />
+      <Header />
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -72,9 +70,8 @@ const PrivateLayout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
       </footer>
 
-      {/* Floating Notifications & Simulator */}
+      {/* Floating Notifications */}
       <Toast />
-      <DemoSimulatorModal isOpen={isSimulatorOpen} onClose={() => setIsSimulatorOpen(false)} />
     </div>
   );
 };

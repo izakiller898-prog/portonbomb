@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { EmptyState } from '../../components/common/EmptyState';
 import { formatDate } from '../../lib/utils';
+import { useRealtime } from '../../context/RealtimeContext';
 import {
   ResponsiveContainer,
   LineChart,
@@ -14,7 +15,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { Activity, Download, RefreshCw, Zap, Thermometer } from 'lucide-react';
+import { Activity, Download, RefreshCw, Zap, Thermometer, Radio } from 'lucide-react';
 
 export const TelemetryPage: React.FC = () => {
   const [selectedGateId, setSelectedGateId] = useState<string>('');
@@ -36,6 +37,17 @@ export const TelemetryPage: React.FC = () => {
   });
 
   const points = telemetryData?.data || [];
+  const { status: liveStatus, lastTelemetry, telemetryCount } = useRealtime();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const liveGate = lastTelemetry ? gates?.find((g: any) => g.id === lastTelemetry.gate_id) : null;
+  const liveAgo = lastTelemetry ? Math.max(0, Math.round((now - new Date(lastTelemetry.received_at).getTime()) / 1000)) : null;
+  const liveIsAlert = lastTelemetry ? lastTelemetry.event_code !== 'OK' : false;
 
   // Format timestamp for chart X-axis
   const formattedChartData = points.map((p: any) => ({
@@ -81,6 +93,48 @@ export const TelemetryPage: React.FC = () => {
         </div>
       </div>
 
+      <div
+        data-testid="live-telemetry"
+        className={`p-4 rounded-2xl border shadow-soft flex flex-col md:flex-row md:items-center gap-3 ${
+          liveIsAlert ? 'bg-red-50 border-red-200' : 'bg-white border-[#EFE2D6]'
+        }`}
+      >
+        <div className="flex items-center space-x-2">
+          <span className="relative flex h-3 w-3">
+            {liveStatus === 'connected' && (
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            )}
+            <span
+              className={`relative inline-flex rounded-full h-3 w-3 ${
+                liveStatus === 'connected' ? 'bg-emerald-500' : liveStatus === 'connecting' ? 'bg-amber-400' : 'bg-gray-400'
+              }`}
+            />
+          </span>
+          <Radio className="w-4 h-4 text-[#8C4400]" />
+          <span className="text-xs font-black uppercase tracking-wider text-[#593412]">
+            {liveStatus === 'connected' ? 'En vivo' : liveStatus === 'connecting' ? 'Conectando…' : 'Sin conexión en vivo'}
+          </span>
+        </div>
+        {lastTelemetry ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#593412]">
+            <span className="font-bold">{liveGate ? `${liveGate.code} — ${liveGate.name}` : 'Portón sin asignar'}</span>
+            <span>
+              <b>{lastTelemetry.voltage ?? '—'}</b> V · <b>{lastTelemetry.current ?? '—'}</b> A · <b>{lastTelemetry.temperature ?? '—'}</b> °C
+            </span>
+            <span className={liveIsAlert ? 'font-black text-red-700' : 'text-emerald-700 font-bold'}>
+              {liveIsAlert ? `⚠ ${lastTelemetry.event_code}` : 'Lectura normal'}
+            </span>
+            <span className="text-[#8C7B70]">
+              hace {liveAgo}s · {telemetryCount} lectura{telemetryCount === 1 ? '' : 's'} recibida{telemetryCount === 1 ? '' : 's'} en esta sesión
+            </span>
+          </div>
+        ) : (
+          <span className="text-xs text-[#8C7B70]">
+            Esperando la próxima lectura de los nodos ESP32 (cada 5 minutos, o al instante si hay una falla crítica).
+          </span>
+        )}
+      </div>
+
       {/* Filter Bar */}
       <div className="bg-white p-4 rounded-2xl border border-[#EFE2D6] shadow-soft flex flex-col md:flex-row items-center gap-3">
         <div className="flex items-center space-x-2 w-full md:w-auto">
@@ -119,7 +173,7 @@ export const TelemetryPage: React.FC = () => {
       ) : points.length === 0 ? (
         <EmptyState
           title="Sin registros de telemetría"
-          description="No se encontraron lecturas para el portón o rango seleccionado. Puede utilizar el simulador ESP32 para generar eventos de prueba."
+          description="No se encontraron lecturas para el portón o rango seleccionado. Inicie el simulador (carpeta simulador/) o conecte un nodo ESP32 para generar lecturas."
           icon={<Activity className="w-8 h-8 text-[#8C4400]" />}
         />
       ) : (
@@ -201,6 +255,7 @@ export const TelemetryPage: React.FC = () => {
                     <th className="py-2.5 px-4">Fecha Dispositivo (UTC)</th>
                     <th className="py-2.5 px-4">Recepción Servidor</th>
                     <th className="py-2.5 px-3">Portón</th>
+                    <th className="py-2.5 px-3">Evento</th>
                     <th className="py-2.5 px-3">Voltaje (V)</th>
                     <th className="py-2.5 px-3">Corriente (A)</th>
                     <th className="py-2.5 px-3">Temp (°C)</th>
@@ -214,6 +269,9 @@ export const TelemetryPage: React.FC = () => {
                       <td className="py-2.5 px-4 text-[#8C7B70]">{p.device_recorded_at}</td>
                       <td className="py-2.5 px-4 text-[#593412] font-semibold">{formatDate(p.received_at, true)}</td>
                       <td className="py-2.5 px-3 font-sans text-[#593412] font-medium">{p.gate?.code || '—'}</td>
+                      <td className={`py-2.5 px-3 font-sans font-bold ${p.event_code && p.event_code !== 'OK' ? 'text-red-700' : 'text-emerald-700'}`}>
+                        {p.event_code || 'OK'}
+                      </td>
                       <td className="py-2.5 px-3 text-[#593412] font-bold">{p.voltage ?? '—'}</td>
                       <td className="py-2.5 px-3 text-[#8C4400] font-bold">{p.current ?? '—'}</td>
                       <td className="py-2.5 px-3 text-[#F2A761] font-bold">{p.temperature ?? '—'}</td>

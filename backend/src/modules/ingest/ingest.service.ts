@@ -3,12 +3,18 @@ import { AuthenticatedDevice } from '../../middlewares/deviceAuth.js';
 import { HeartbeatPayload, EventIngestPayload } from './ingest.schemas.js';
 import { BadRequestError } from '../../lib/errors.js';
 import { isSupabaseConfigured } from '../../config/env.js';
+import { classifyEvent, DEFAULT_LIMITS } from './alert.rules.js';
+
+export interface IngestOptions {
+  rawFrame?: string;
+  seq?: number;
+}
 
 export interface IngestResult {
   accepted: boolean;
   duplicate: boolean;
   event_id?: string;
-  telemetry_id?: string;
+  telemetry_id?: string | number;
   alert_generated?: boolean;
   alert_id?: string;
   received_at: string;
@@ -40,6 +46,7 @@ export class IngestService {
     }
 
     await admin.from('devices').update(updateData).eq('id', device.id);
+    await this.restoreGateFromOffline(admin, device.id);
 
     return {
       accepted: true,
@@ -51,7 +58,11 @@ export class IngestService {
   /**
    * Process an IoT telemetry event
    */
-  async processEvent(device: AuthenticatedDevice, payload: EventIngestPayload): Promise<IngestResult> {
+  async processEvent(
+    device: AuthenticatedDevice,
+    payload: EventIngestPayload,
+    options: IngestOptions = {}
+  ): Promise<IngestResult> {
     const received_at = new Date().toISOString();
 
     // Verify UID matches authenticated device
@@ -67,7 +78,7 @@ export class IngestService {
         duplicate: false,
         event_id: payload.event_id,
         telemetry_id: 'mock-telemetry-id',
-        alert_generated: payload.event_type !== 'NORMAL_CYCLE',
+        alert_generated: classifyEvent(payload) !== null,
         received_at,
       };
     }
@@ -111,6 +122,8 @@ export class IngestService {
         device_id: device.id,
         gate_id: gateId,
         device_event_id: payload.event_id,
+        seq: options.seq ?? null,
+        event_code: payload.event_type.toUpperCase(),
         voltage: payload.metrics.voltage,
         current: payload.metrics.current,
         temperature: payload.metrics.temperature,
@@ -119,7 +132,7 @@ export class IngestService {
         digital_inputs: payload.digital_inputs,
         device_recorded_at: payload.device_recorded_at,
         received_at,
-        raw_payload: payload,
+        raw_frame: options.rawFrame ?? null,
       })
       .select('id')
       .single();
@@ -146,6 +159,14 @@ export class IngestService {
       })
       .eq('id', device.id);
 
+    if (gateId) {
+      await admin
+        .from('gates')
+        .update({ operational_status: 'normal' })
+        .eq('id', gateId)
+        .in('operational_status', ['offline', 'no_data']);
+    }
+
     // 5. Threshold Evaluation and Alert Generation
     let alertGenerated = false;
     let createdAlertId: string | undefined;
@@ -169,6 +190,23 @@ export class IngestService {
     };
   }
 
+  private async restoreGateFromOffline(admin: ReturnType<typeof getAdminClient>, deviceId: string): Promise<void> {
+    const { data: installation } = await admin
+      .from('device_installations')
+      .select('gate_id')
+      .eq('device_id', deviceId)
+      .is('removed_at', null)
+      .maybeSingle();
+
+    if (installation?.gate_id) {
+      await admin
+        .from('gates')
+        .update({ operational_status: 'normal' })
+        .eq('id', installation.gate_id)
+        .in('operational_status', ['offline', 'no_data']);
+    }
+  }
+
   /**
    * Internal threshold evaluation with deduplication
    */
@@ -186,43 +224,17 @@ export class IngestService {
       .eq('gate_id', gateId)
       .maybeSingle();
 
-    const maxCurrent = thresholds ? Number(thresholds.max_current_amps) : 8.0;
-    const minVoltage = thresholds ? Number(thresholds.min_voltage_volts) : 198.0;
-    const maxVoltage = thresholds ? Number(thresholds.max_voltage_volts) : 242.0;
-    const maxTemp = thresholds ? Number(thresholds.max_temperature_celsius) : 65.0;
+    const decision = classifyEvent(payload, {
+      maxCurrent: thresholds ? Number(thresholds.max_current_amps) : DEFAULT_LIMITS.maxCurrent,
+      minVoltage: thresholds ? Number(thresholds.min_voltage_volts) : DEFAULT_LIMITS.minVoltage,
+      maxVoltage: thresholds ? Number(thresholds.max_voltage_volts) : DEFAULT_LIMITS.maxVoltage,
+      maxTemp: thresholds ? Number(thresholds.max_temperature_celsius) : DEFAULT_LIMITS.maxTemp,
+    });
 
-    let alertType: string | null = null;
-    let severity: 'INFO' | 'WARNING' | 'CRITICAL' = 'WARNING';
-    let message: string = payload.message;
-
-    const current = payload.metrics.current;
-    const voltage = payload.metrics.voltage;
-    const temp = payload.metrics.temperature;
-
-    if (current !== undefined && current > maxCurrent) {
-      alertType = 'OVERCURRENT';
-      severity = current > maxCurrent * 1.25 ? 'CRITICAL' : 'WARNING';
-      message = `Consumo de corriente (${current.toFixed(1)}A) sobrepasa el límite establecido (${maxCurrent.toFixed(1)}A)`;
-    } else if (voltage !== undefined && voltage < minVoltage) {
-      alertType = 'UNDERVOLTAGE';
-      severity = voltage < minVoltage * 0.9 ? 'CRITICAL' : 'WARNING';
-      message = `Voltaje de alimentación bajo (${voltage.toFixed(1)}V) inferior al límite mínimo (${minVoltage.toFixed(1)}V)`;
-    } else if (voltage !== undefined && voltage > maxVoltage) {
-      alertType = 'OVERVOLTAGE';
-      severity = 'CRITICAL';
-      message = `Sobretensión detectada (${voltage.toFixed(1)}V) superior al límite máximo (${maxVoltage.toFixed(1)}V)`;
-    } else if (temp !== undefined && temp > maxTemp) {
-      alertType = 'OVERHEAT';
-      severity = temp > maxTemp + 10 ? 'CRITICAL' : 'WARNING';
-      message = `Temperatura del motor elevada (${temp.toFixed(1)}°C) supera el umbral permitido (${maxTemp.toFixed(1)}°C)`;
-    } else if (payload.event_type && payload.event_type !== 'NORMAL_CYCLE' && payload.event_type !== 'HEARTBEAT') {
-      alertType = payload.event_type;
-      severity = payload.severity_hint || 'WARNING';
-    }
-
-    if (!alertType) {
+    if (!decision) {
       return { shouldAlert: false };
     }
+    const { alertType, severity, message } = decision;
 
     // Deduplication check: check if an OPEN alert for this gate and alertType already exists
     const dedupKey = `DEDUP-${gateId}-${alertType}`;
@@ -231,7 +243,8 @@ export class IngestService {
       .select('id, status, created_at')
       .eq('company_id', companyId)
       .eq('deduplication_key', dedupKey)
-      .eq('status', 'OPEN')
+      .in('status', ['OPEN', 'ACKNOWLEDGED'])
+      .limit(1)
       .maybeSingle();
 
     if (existingAlert) {

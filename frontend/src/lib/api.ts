@@ -126,12 +126,4 @@ export const api = {
       return request<{ data: any[]; pagination: any }>(`/audit-logs${buildQueryString(params)}`);
     },
   },
-
-  simulator: {
-    send: (device_uid: string, scenario: string) =>
-      request<any>('/simulator/send', {
-        method: 'POST',
-        body: JSON.stringify({ device_uid, scenario }),
-      }),
-  },
 };

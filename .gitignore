@@ -40,3 +40,10 @@ Thumbs.db
 *.sln
 *.sw?
 
+
+# PortonBomb: secretos locales
+firmware/**/secrets.h
+simulador/tokens.local.json
+.venv/
+__pycache__/
+*.pyc

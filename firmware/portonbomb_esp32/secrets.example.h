@@ -1,0 +1,11 @@
+#pragma once
+
+#define WIFI_SSID "TU_RED_WIFI"
+#define WIFI_PASSWORD "TU_CLAVE_WIFI"
+
+#define API_BASE_URL "http://192.168.1.50:3001"
+
+#define DEVICE_UID "ESP32-PORT-001"
+#define DEVICE_TOKEN "devtok_PEGA_AQUI_EL_TOKEN"
+
+#define MODO_PUENTE_SERIAL 0

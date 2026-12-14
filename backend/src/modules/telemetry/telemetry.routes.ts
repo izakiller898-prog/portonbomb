@@ -50,6 +50,8 @@ export async function telemetryRoutes(fastify: FastifyInstance) {
           id,
           gate_id,
           device_id,
+          seq,
+          event_code,
           voltage,
           current,
           temperature,

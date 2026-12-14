@@ -8,7 +8,6 @@ import { env } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { ingestRoutes } from './modules/ingest/ingest.routes.js';
-import { simulatorRoutes } from './modules/simulator/simulator.routes.js';
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js';
 import { alertsRoutes } from './modules/alerts/alerts.routes.js';
 import { sitesRoutes } from './modules/sites/sites.routes.js';
@@ -119,6 +118,21 @@ export function buildApp(): FastifyInstance {
       });
     }
 
+    const statusCode = typeof error?.statusCode === 'number' ? error.statusCode : 500;
+    if (statusCode >= 400 && statusCode < 500) {
+      request.log.warn({ err: error, requestId }, error.message);
+      return reply.code(statusCode).send({
+        code: error.code || 'CLIENT_ERROR',
+        message:
+          statusCode === 413
+            ? 'El cuerpo de la solicitud supera el tamaño permitido'
+            : statusCode === 429
+              ? 'Demasiadas solicitudes. Espere un momento antes de reintentar.'
+              : error.message,
+        requestId,
+      });
+    }
+
     // Unhandled / Internal Errors (Never leak stack trace to client)
     request.log.error({ err: error, requestId }, 'Error interno no controlado');
     return reply.code(500).send({
@@ -142,7 +156,6 @@ export function buildApp(): FastifyInstance {
     async (api) => {
       api.register(healthRoutes, { prefix: '/health' });
       api.register(ingestRoutes, { prefix: '/ingest' });
-      api.register(simulatorRoutes, { prefix: '/simulator' });
       api.register(dashboardRoutes, { prefix: '/dashboard' });
       api.register(alertsRoutes, { prefix: '/alerts' });
       api.register(sitesRoutes, { prefix: '/sites' });
